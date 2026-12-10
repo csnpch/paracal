@@ -34,8 +34,9 @@ import {
   Play,
   Plus,
   RotateCcw,
-  Loader2, Bell, Users, Calendar, Mic, Megaphone, Copy, Link2
+  Loader2, Bell, Users, Calendar, Mic, Megaphone, Copy, Link2, AlertTriangle
 } from 'lucide-react';
+import { WEBHOOK_URL_MAX_AGE_DAYS, getWebhookUrlAgeDays } from '../lib/webhookUrlAge';
 
 export default function CronjobConfig() {
   const { theme } = useTheme();
@@ -519,6 +520,7 @@ export default function CronjobConfig() {
                 const next = rotation?.preview.find(a => a.date >= new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' }));
                 let maskedUrl = '…';
                 try { maskedUrl = new URL(config.webhook_url).origin + '/…'; } catch { /* invalid legacy URL is editable in its existing form */ }
+                const urlAgeDays = getWebhookUrlAgeDays(config.webhook_url_updated_at);
                 return <Card key={config.id} role="article" aria-label={config.name} className="bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-600">
                   <CardHeader className="pb-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -539,6 +541,9 @@ export default function CronjobConfig() {
                           <Input id={`webhook-url-${config.id}`} value={maskedUrl} readOnly className="flex-1 min-w-0 border-gray-200 dark:border-gray-600 bg-transparent" />
                           <Button size="sm" variant="ghost" aria-label={`คัดลอก webhook ${config.name}`} onClick={async () => { try { await navigator.clipboard.writeText(config.webhook_url); toast({ title: 'คัดลอก webhook แล้ว' }); } catch { toast({ title: 'คัดลอกไม่สำเร็จ', variant: 'destructive' }); } }}><Copy className="h-4 w-4" /></Button>
                         </div>
+                        {urlAgeDays !== null && (urlAgeDays >= WEBHOOK_URL_MAX_AGE_DAYS
+                          ? <p role="alert" className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-300"><AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" /><span>ใช้ URL นี้มาแล้ว {urlAgeDays} วัน — ครบ {WEBHOOK_URL_MAX_AGE_DAYS} วันแล้ว ควรสร้าง workflow ใหม่ใน Teams แล้วนำ URL ใหม่มาแก้ในการ์ดนี้</span></p>
+                          : <p className="text-sm text-gray-500 dark:text-gray-300">ใช้ URL นี้มาแล้ว {urlAgeDays} วัน</p>)}
                       </div>
                     </div>
                     <div className="flex items-center gap-4 border-t border-gray-200 dark:border-gray-600 py-4">

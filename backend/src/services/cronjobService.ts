@@ -25,6 +25,7 @@ export class CronjobService {
       daily_leader_enabled: raw.dailyLeaderEnabled,
       schedule_time: raw.scheduleTime,
       webhook_url: raw.webhookUrl,
+      webhook_url_updated_at: raw.webhookUrlUpdatedAt instanceof Date ? raw.webhookUrlUpdatedAt.toISOString() : raw.webhookUrlUpdatedAt,
       notification_days: raw.notificationDays,
       notification_type: raw.notificationType,
       weekly_days: raw.weeklyDays ? JSON.parse(raw.weeklyDays) : undefined,
@@ -52,7 +53,7 @@ export class CronjobService {
     return raw ? this.parseConfig(raw) : null;
   }
 
-  async createConfig(config: Omit<CronjobConfig, 'id' | 'created_at' | 'updated_at'>): Promise<CronjobConfig> {
+  async createConfig(config: Omit<CronjobConfig, 'id' | 'created_at' | 'updated_at' | 'webhook_url_updated_at'>): Promise<CronjobConfig> {
     const now = new Date();
     const row = await this.prisma.cronjobConfig.create({
       data: {
@@ -61,6 +62,7 @@ export class CronjobService {
         dailyLeaderEnabled: config.daily_leader_enabled ?? false,
         scheduleTime: config.schedule_time,
         webhookUrl: config.webhook_url,
+        webhookUrlUpdatedAt: now,
         notificationDays: config.notification_days,
         notificationType: config.notification_type || 'daily',
         weeklyDays: config.weekly_days ? JSON.stringify(config.weekly_days) : null,
@@ -72,7 +74,7 @@ export class CronjobService {
     return this.parseConfig(row);
   }
 
-  async updateConfig(id: number, updates: Partial<Omit<CronjobConfig, 'id' | 'created_at' | 'updated_at'>>): Promise<CronjobConfig | null> {
+  async updateConfig(id: number, updates: Partial<Omit<CronjobConfig, 'id' | 'created_at' | 'updated_at' | 'webhook_url_updated_at'>>): Promise<CronjobConfig | null> {
     const current = await this.getConfigById(id);
     if (!current) return null;
 
@@ -81,7 +83,10 @@ export class CronjobService {
     if (updates.enabled !== undefined) data.enabled = updates.enabled;
     if (updates.daily_leader_enabled !== undefined) data.dailyLeaderEnabled = updates.daily_leader_enabled;
     if (updates.schedule_time !== undefined) data.scheduleTime = updates.schedule_time;
-    if (updates.webhook_url !== undefined) data.webhookUrl = updates.webhook_url;
+    if (updates.webhook_url !== undefined && updates.webhook_url !== current.webhook_url) {
+      data.webhookUrl = updates.webhook_url;
+      data.webhookUrlUpdatedAt = data.updatedAt;
+    }
     if (updates.notification_days !== undefined) data.notificationDays = updates.notification_days;
     if (updates.notification_type !== undefined) data.notificationType = updates.notification_type;
     if (updates.weekly_days !== undefined) data.weeklyDays = updates.weekly_days ? JSON.stringify(updates.weekly_days) : null;

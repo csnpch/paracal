@@ -114,6 +114,8 @@ export interface CronjobConfig {
   daily_leader_enabled?: boolean;
   schedule_time: string;
   webhook_url: string;
+  /** When webhook_url was last set to a new value (ISO). */
+  webhook_url_updated_at: string;
   notification_days: number;
   notification_type: NotificationType;
   weekly_days?: number[];

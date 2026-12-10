@@ -159,6 +159,8 @@ export interface CronjobConfig {
   daily_leader_enabled?: boolean;
   schedule_time: string;
   webhook_url: string;
+  /** When webhook_url was last set to a new value (ISO). */
+  webhook_url_updated_at: string;
   notification_days: number;
   notification_type?: "daily" | "weekly";
   weekly_days?: number[];
@@ -201,14 +203,14 @@ export const getCronjobConfig = async (
 };
 
 export const createCronjobConfig = async (
-  config: Omit<CronjobConfig, "id" | "created_at" | "updated_at">
+  config: Omit<CronjobConfig, "id" | "created_at" | "updated_at" | "webhook_url_updated_at">
 ): Promise<ApiResponse<CronjobConfig>> => {
   return apiClient.post<ApiResponse<CronjobConfig>>("/cronjobs", config);
 };
 
 export const updateCronjobConfig = async (
   id: number,
-  config: Partial<Omit<CronjobConfig, "id" | "created_at" | "updated_at">>
+  config: Partial<Omit<CronjobConfig, "id" | "created_at" | "updated_at" | "webhook_url_updated_at">>
 ): Promise<ApiResponse<CronjobConfig>> => {
   return apiClient.put<ApiResponse<CronjobConfig>>(`/cronjobs/${id}`, config);
 };

@@ -25,7 +25,7 @@ vi.mock('../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: 'dark' })
 vi.mock('../hooks/use-toast', () => ({ toast: vi.fn() }));
 
 const settings = { enabled: true, notificationEnabled: true, notificationTime: '09:00', startWeek: '2026-10-05', currentWeekStart: '2026-10-05', currentLeaderEmployeeId: 1, nextWeekStart: '2026-10-12', nextLeaderEmployeeId: 2, employeeOrder: [1, 2, 3], skippedEmployeeIds: [], employees: [1, 2, 3].map((id, i) => ({ id, name: ['A', 'B', 'C'][i], createdAt: `2026-01-0${id}`, updatedAt: `2026-01-0${id}` })), preview: [] };
-const config = { id: 1, name: 'Team', enabled: true, daily_leader_enabled: false, schedule_time: '09:00', notification_type: 'daily', notification_days: 0, webhook_url: 'https://example.test/hook', created_at: '2026-01-01', updated_at: '2026-01-01' };
+const config = { id: 1, name: 'Team', enabled: true, daily_leader_enabled: false, schedule_time: '09:00', notification_type: 'daily', notification_days: 0, webhook_url: 'https://example.test/hook', webhook_url_updated_at: new Date(Date.now() - 3 * 86400000).toISOString(), created_at: '2026-01-01', updated_at: '2026-01-01' };
 beforeEach(() => {
   vi.clearAllMocks();
   api.getCronjobConfigs.mockResolvedValue({ success: true, data: [config] });
@@ -45,6 +45,19 @@ describe('daily rotation configuration user flows', () => {
     expect(input.value).toBe('https://example.test/…');
     await user.click(card.getByRole('button', { name: 'คัดลอก webhook Team' }));
     expect(await navigator.clipboard.readText()).toBe('https://example.test/hook');
+  });
+  it('shows how long the webhook URL has been in use', async () => {
+    render(<CronjobConfig />);
+    const card = within(await screen.findByRole('article', { name: 'Team' }));
+    expect(card.getByText('ใช้ URL นี้มาแล้ว 3 วัน')).toBeTruthy();
+    expect(card.queryByRole('alert')).toBeNull();
+  });
+  it('asks for a new workflow once the webhook URL is 30 days old', async () => {
+    api.getCronjobConfigs.mockResolvedValue({ success: true, data: [{ ...config, webhook_url_updated_at: new Date(Date.now() - 31 * 86400000).toISOString() }] });
+    render(<CronjobConfig />);
+    const card = within(await screen.findByRole('article', { name: 'Team' }));
+    expect(card.getByRole('alert').textContent).toContain('ใช้ URL นี้มาแล้ว 31 วัน');
+    expect(card.getByRole('alert').textContent).toContain('สร้าง workflow ใหม่');
   });
   it('keeps existing webhook settings available if rotation loading fails', async () => {
     api.getDailyRotationSettings.mockRejectedValue(new Error('rotation unavailable'));

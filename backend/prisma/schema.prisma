@@ -50,6 +50,7 @@ model CronjobConfig {
   dailyLeaderEnabled Boolean @default(false) @map("daily_leader_enabled")
   scheduleTime     String   @map("schedule_time")
   webhookUrl       String   @map("webhook_url")
+  webhookUrlUpdatedAt DateTime @default(now()) @map("webhook_url_updated_at")
   notificationDays Int      @default(1) @map("notification_days")
   notificationType String   @default("daily") @map("notification_type")
   weeklyDays       String?  @map("weekly_days")

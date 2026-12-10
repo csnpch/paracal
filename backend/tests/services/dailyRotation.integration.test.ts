@@ -29,6 +29,7 @@ describe('daily rotation with real PostgreSQL and local webhook', () => {
     const anchorMigration = await Bun.file(new URL('../../prisma/migrations/20261012120000_daily_leader_start/migration.sql', import.meta.url)).text();
     await fixture.prisma.$executeRawUnsafe(anchorMigration);
     await fixture.prisma.$executeRawUnsafe(await Bun.file(new URL('../../prisma/migrations/20261102093000_rotation_skips/migration.sql', import.meta.url)).text());
+    for (const sql of (await Bun.file(new URL('../../prisma/migrations/20261210090000_webhook_url_updated_at/migration.sql', import.meta.url)).text()).split(';').map(s => s.trim()).filter(Boolean)) await fixture.prisma.$executeRawUnsafe(sql);
     webhook = Bun.serve({ port: 0, fetch: async req => { payloads.push(await req.json()); return new Response('accepted'); } });
   });
   beforeEach(async () => {
