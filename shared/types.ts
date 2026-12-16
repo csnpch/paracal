@@ -131,6 +131,12 @@ export interface DailyLeaderAssignment {
   employeeName: string;
 }
 
+/** Inclusive date range with no daily meeting: nothing is sent and no turn is used. */
+export interface DailyPausePeriod {
+  startDate: string;
+  endDate: string;
+}
+
 export interface DailyRotationSettings {
   /** @deprecated Rotation is always active; retained for older clients. */
   enabled: boolean;
@@ -139,6 +145,7 @@ export interface DailyRotationSettings {
   startWeek: string;
   employeeOrder: number[];
   skippedEmployeeIds: number[];
+  pausedPeriods: DailyPausePeriod[];
   currentWeekStart: string;
   currentLeaderEmployeeId: number | null;
   nextWeekStart: string;
@@ -148,7 +155,7 @@ export interface DailyRotationSettings {
 }
 
 export type DailyRotationUpdate = Partial<Pick<DailyRotationSettings,
-  'enabled' | 'notificationEnabled' | 'notificationTime' | 'startWeek' | 'employeeOrder' | 'skippedEmployeeIds'>> & { currentLeaderEmployeeId?: number; nextLeaderEmployeeId?: number };
+  'enabled' | 'notificationEnabled' | 'notificationTime' | 'startWeek' | 'employeeOrder' | 'skippedEmployeeIds' | 'pausedPeriods'>> & { currentLeaderEmployeeId?: number; nextLeaderEmployeeId?: number };
 
 // ─── API Response ────────────────────────────────────────────
 

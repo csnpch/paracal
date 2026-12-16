@@ -36,6 +36,7 @@ export function createDailyRotationRoutes(service = new DailyRotationService()) 
       enabled: t.Optional(t.Boolean()), notificationEnabled: t.Optional(t.Boolean()),
       notificationTime: t.Optional(t.String()), startWeek: t.Optional(t.String()),
       skippedEmployeeIds: t.Optional(t.Array(t.Integer({ minimum: 1 }))),
+      pausedPeriods: t.Optional(t.Array(t.Object({ startDate: t.String(), endDate: t.String() }))),
       employeeOrder: t.Optional(t.Array(t.Integer({ minimum: 1 }))),
       currentLeaderEmployeeId: t.Optional(t.Integer({ minimum: 1 })),
       nextLeaderEmployeeId: t.Optional(t.Integer({ minimum: 1 })),

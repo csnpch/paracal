@@ -67,6 +67,7 @@ describe('automatic database migrations', () => {
         { migration_name: '20261012120000_daily_leader_start' },
         { migration_name: '20261102090000_event_notification' }, { migration_name: '20261102093000_rotation_skips' },
         { migration_name: '20261210090000_webhook_url_updated_at' },
+        { migration_name: '20261216090000_rotation_pauses' },
       ]);
     } finally { await fixture.close(); }
   }, 60000);
@@ -88,7 +89,7 @@ describe('automatic database migrations', () => {
         { enabled: true, notification_enabled: true, employee_order: [1] },
       ]);
       expect((await fixture.db.query(`SELECT name FROM teams`)).rows).toEqual([{ name: 'Preserved team' }]);
-      expect((await fixture.db.query(`SELECT count(*)::int AS count FROM _prisma_migrations WHERE finished_at IS NOT NULL`)).rows).toEqual([{ count: 6 }]);
+      expect((await fixture.db.query(`SELECT count(*)::int AS count FROM _prisma_migrations WHERE finished_at IS NOT NULL`)).rows).toEqual([{ count: 7 }]);
     } finally { await fixture.close(); }
   }, 60000);
 

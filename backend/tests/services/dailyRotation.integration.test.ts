@@ -30,6 +30,7 @@ describe('daily rotation with real PostgreSQL and local webhook', () => {
     await fixture.prisma.$executeRawUnsafe(anchorMigration);
     await fixture.prisma.$executeRawUnsafe(await Bun.file(new URL('../../prisma/migrations/20261102093000_rotation_skips/migration.sql', import.meta.url)).text());
     for (const sql of (await Bun.file(new URL('../../prisma/migrations/20261210090000_webhook_url_updated_at/migration.sql', import.meta.url)).text()).split(';').map(s => s.trim()).filter(Boolean)) await fixture.prisma.$executeRawUnsafe(sql);
+    await fixture.prisma.$executeRawUnsafe(await Bun.file(new URL('../../prisma/migrations/20261216090000_rotation_pauses/migration.sql', import.meta.url)).text());
     webhook = Bun.serve({ port: 0, fetch: async req => { payloads.push(await req.json()); return new Response('accepted'); } });
   });
   beforeEach(async () => {
@@ -517,5 +518,71 @@ describe('daily rotation with real PostgreSQL and local webhook', () => {
     const response = await routes.handle(new Request('http://localhost/daily-rotation/events?start=invalid&end=2026-11-07'));
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ success: false, error: 'Invalid date' });
+  });
+
+  describe('paused daily meeting periods', () => {
+    const yearBreak = { startDate: '2026-10-12', endDate: '2026-10-23' };
+    const queue = async (start = '2026-10-05', end = '2026-11-06') =>
+      (await service.getAssignments(start, end)).map((a: any) => [a.date, a.employeeId]);
+
+    test('paused weeks consume no turn so the queue resumes with the next person', async () => {
+      await configure();
+      const settings = await service.updateSettings({ pausedPeriods: [yearBreak] });
+      expect(settings.pausedPeriods).toEqual([yearBreak]);
+      expect(await queue()).toEqual([['2026-10-05', 1], ['2026-10-26', 2], ['2026-11-02', 3]]);
+    });
+    test('sends nothing during a pause and announces the next person afterwards', async () => {
+      await configure(); await subscribe();
+      await service.updateSettings({ pausedPeriods: [yearBreak] });
+      for (const day of ['2026-10-12', '2026-10-19']) {
+        moment.now = () => Date.parse(`${day}T02:00:00Z`);
+        await service.dispatchDue(new Date(`${day}T02:00:00Z`));
+      }
+      expect(payloads).toHaveLength(0);
+      moment.now = () => Date.parse('2026-10-26T02:00:00Z');
+      await service.dispatchDue(new Date('2026-10-26T02:00:00Z'));
+      expect(payloads).toHaveLength(1);
+      expect(JSON.stringify(payloads[0])).toContain('🎙️ B จะนำ');
+    });
+    test('a partly paused week moves the meeting to its first day outside the pause', async () => {
+      await configure();
+      await service.updateSettings({ pausedPeriods: [{ startDate: '2026-10-12', endDate: '2026-10-13' }] });
+      expect(await queue('2026-10-12', '2026-10-16')).toEqual([['2026-10-14', 2]]);
+    });
+    test('removing a pause restores the normal queue', async () => {
+      await configure();
+      await service.updateSettings({ pausedPeriods: [yearBreak] });
+      expect((await service.updateSettings({ pausedPeriods: [] })).pausedPeriods).toEqual([]);
+      expect(await queue('2026-10-05', '2026-10-23')).toEqual([['2026-10-05', 1], ['2026-10-12', 2], ['2026-10-19', 3]]);
+    });
+    test('a pause added afterwards does not rewrite weeks that already happened', async () => {
+      await configure(); moment.now = () => Date.parse('2026-10-19T02:00:00Z');
+      await service.updateSettings({ pausedPeriods: [{ startDate: '2026-10-12', endDate: '2026-10-16' }] });
+      expect(await queue('2026-10-05', '2026-10-23')).toEqual([['2026-10-05', 1], ['2026-10-12', 2], ['2026-10-19', 3]]);
+    });
+    test('a long pause still previews who leads after it', async () => {
+      await configure();
+      const settings = await service.updateSettings({ pausedPeriods: [{ startDate: '2026-10-12', endDate: '2026-11-27' }] });
+      expect(settings.preview.map((a: any) => [a.weekStart, a.employeeId]).slice(0, 3))
+        .toEqual([['2026-10-05', 1], ['2026-11-30', 2], ['2026-12-07', 3]]);
+    });
+    test.each([
+      ['a reversed range', [{ startDate: '2026-10-23', endDate: '2026-10-12' }]],
+      ['an impossible date', [{ startDate: '2026-02-30', endDate: '2026-03-02' }]],
+      ['a period longer than a year', [{ startDate: '2026-10-12', endDate: '2027-10-20' }]],
+      ['a period more than two years ahead', [{ startDate: '2029-01-01', endDate: '2029-01-05' }]],
+    ])('rejects %s', async (_label, pausedPeriods) => {
+      await configure();
+      await expect(service.updateSettings({ pausedPeriods })).rejects.toThrow(/pause|date/i);
+      expect((await service.getSettings()).pausedPeriods).toEqual([]);
+    });
+    test('the settings route saves pause periods in date order', async () => {
+      await configure();
+      const later = { startDate: '2026-12-28', endDate: '2027-01-01' };
+      const routes = routeModule.createDailyRotationRoutes(service);
+      const response = await routes.handle(new Request('http://localhost/daily-rotation', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${createAdminSession()}` }, body: JSON.stringify({ pausedPeriods: [later, yearBreak] }) }));
+      expect(response.status).toBe(200);
+      expect((await response.json()).data.pausedPeriods).toEqual([yearBreak, later]);
+    });
   });
 });

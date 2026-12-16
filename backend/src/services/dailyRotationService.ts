@@ -1,5 +1,5 @@
 import moment from 'moment';
-import type { DailyLeaderAssignment, DailyRotationSettings, DailyRotationUpdate } from '../../../shared/types';
+import type { DailyLeaderAssignment, DailyPausePeriod, DailyRotationSettings, DailyRotationUpdate } from '../../../shared/types';
 import type { PrismaClient, Prisma } from '../generated/prisma/client';
 import { getPrisma } from '../database/connection';
 import { NotificationService } from './notificationService';
@@ -18,6 +18,17 @@ export function reconcileOrder(saved: number[], employees: Array<Pick<Member, 'i
 
 export function validateDate(date: string): void {
   if (!moment.utc(date, 'YYYY-MM-DD', true).isValid()) throw new DailyRotationValidationError('Invalid date');
+}
+
+function validatePausedPeriods(periods: DailyPausePeriod[], today: string): DailyPausePeriod[] {
+  if (periods.length > 100) throw new DailyRotationValidationError('Too many pause periods');
+  const latest = moment.utc(today).add(2, 'years').format('YYYY-MM-DD');
+  return periods.map(({ startDate, endDate }) => {
+    validateDate(startDate); validateDate(endDate);
+    if (startDate > endDate) throw new DailyRotationValidationError('Pause end date must not be before its start date');
+    if (moment.utc(endDate).diff(moment.utc(startDate), 'days') > 365 || endDate > latest) throw new DailyRotationValidationError('Pause period is too long or too far ahead');
+    return { startDate, endDate };
+  }).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
 }
 
 export function weekOf(date: string): string {
@@ -58,7 +69,7 @@ export function buildAssignments(start: string, end: string, employees: Member[]
   return result;
 }
 
-type StoredConfig = { enabled: boolean; notificationEnabled: boolean; notificationTime: string; startWeek: string; employeeOrder: Prisma.JsonValue; skippedEmployeeIds: Prisma.JsonValue; leaderStartWeek: string | null; leaderStartEmployeeId: number | null };
+type StoredConfig = { enabled: boolean; notificationEnabled: boolean; notificationTime: string; startWeek: string; employeeOrder: Prisma.JsonValue; skippedEmployeeIds: Prisma.JsonValue; pausedPeriods: Prisma.JsonValue; leaderStartWeek: string | null; leaderStartEmployeeId: number | null };
 type SendLeader = (url: string, assignment: DailyLeaderAssignment) => Promise<{ success: boolean; error?: string }>;
 
 export class DailyRotationService {
@@ -79,6 +90,11 @@ export class DailyRotationService {
     const members = order.map(id => employees.find(e => e.id === id)!);
     const stored = await tx.dailyMeetingWeek.findMany({ where: { weekStart: { gte: cfg.startWeek, lte: weekOf(end) } } });
     const holidays = new Set((await tx.companyHoliday.findMany({ where: { date: { gte: cfg.startWeek, lte: moment.utc(end).add(7, 'days').format('YYYY-MM-DD') } } })).map(h => h.date));
+    // Paused days count like holidays. Applied before the frozen snapshots
+    // below, so a pause never rewrites weeks that already happened.
+    for (const { startDate, endDate } of cfg.pausedPeriods as unknown as DailyPausePeriod[]) {
+      for (const day = moment.utc(startDate); day.format('YYYY-MM-DD') <= endDate; day.add(1, 'day')) holidays.add(day.format('YYYY-MM-DD'));
+    }
     const currentClaimed = await tx.dailyLeaderDelivery.count({ where: { weekStart: currentWeek } }) > 0;
     // A durable delivery claim consumes the turn even if its external result
     // is uncertain. Unsent current/future weeks still follow holiday edits.
@@ -109,7 +125,10 @@ export class DailyRotationService {
     const cfg = await this.ensureConfig();
     const employees = await this.prisma.employee.findMany({ orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     const start = cfg.startWeek > this.today() ? cfg.startWeek : weekOf(this.today());
-    const end = moment.utc(start).add(3, 'weeks').format('YYYY-MM-DD');
+    const pausedPeriods = cfg.pausedPeriods as unknown as DailyPausePeriod[];
+    // Look past a long pause so the preview still shows who leads after it.
+    const lastPausedDate = pausedPeriods.reduce((latest, p) => p.endDate > latest ? p.endDate : latest, start);
+    const end = moment.utc(lastPausedDate).add(3, 'weeks').format('YYYY-MM-DD');
     const preview = await this.prisma.$transaction(tx => this.collect(tx, cfg, end, false), { timeout: 30000 });
     const currentWeekStart = weekOf(this.today());
     const nextWeekStart = moment.utc(currentWeekStart).add(1, 'week').format('YYYY-MM-DD');
@@ -125,7 +144,7 @@ export class DailyRotationService {
     return { enabled: true, notificationEnabled: cfg.notificationEnabled, notificationTime: cfg.notificationTime, startWeek: cfg.startWeek,
       currentWeekStart, currentLeaderEmployeeId: preview.find(a => a.weekStart >= currentWeekStart)?.employeeId ?? pendingCurrentAnchor,
       nextWeekStart, nextLeaderEmployeeId: preview.find(a => a.weekStart >= nextWeekStart)?.employeeId ?? pendingAnchor,
-      skippedEmployeeIds, employeeOrder: reconcileOrder(cfg.employeeOrder as number[], employees),
+      skippedEmployeeIds, pausedPeriods, employeeOrder: reconcileOrder(cfg.employeeOrder as number[], employees),
       employees: employees.map(e => ({ ...e, createdAt: e.createdAt.toISOString(), updatedAt: e.updatedAt.toISOString() })),
       preview: preview.filter(a => a.weekStart >= start) };
   }
@@ -136,6 +155,7 @@ export class DailyRotationService {
       validateDate(updates.startWeek);
       if (weekOf(updates.startWeek) !== updates.startWeek || Math.abs(moment.utc(this.today()).diff(moment.utc(updates.startWeek), 'weeks')) > 1040) throw new DailyRotationValidationError('Start week must be a Monday within 20 years');
     }
+    const pausedPeriods = updates.pausedPeriods && validatePausedPeriods(updates.pausedPeriods, this.today());
     await this.ensureConfig();
     await this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM daily_rotation_config WHERE id = 1 FOR UPDATE`;
@@ -161,8 +181,9 @@ export class DailyRotationService {
       // Preserve all prior weeks before changing the cursor. Rotation is
       // always active; only global/per-webhook notification switches stop sends.
       await this.collect(tx, cfg, this.today(), true);
-      const { currentLeaderEmployeeId, nextLeaderEmployeeId, enabled: _legacyEnabled, ...otherUpdates } = updates;
+      const { currentLeaderEmployeeId, nextLeaderEmployeeId, enabled: _legacyEnabled, pausedPeriods: _rawPauses, ...otherUpdates } = updates;
       const data: Prisma.DailyRotationConfigUpdateInput = { ...otherUpdates, enabled: true };
+      if (pausedPeriods) data.pausedPeriods = pausedPeriods.map(p => ({ ...p }));
       if (currentLeaderEmployeeId !== undefined) {
         const currentWeek = weekOf(this.today());
         data.leaderStartWeek = currentWeek;

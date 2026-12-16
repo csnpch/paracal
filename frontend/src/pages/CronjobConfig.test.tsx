@@ -24,7 +24,7 @@ vi.mock('../components/Layout', () => ({ Layout: ({ children }: { children: Reac
 vi.mock('../contexts/ThemeContext', () => ({ useTheme: () => ({ theme: 'dark' }) }));
 vi.mock('../hooks/use-toast', () => ({ toast: vi.fn() }));
 
-const settings = { enabled: true, notificationEnabled: true, notificationTime: '09:00', startWeek: '2026-10-05', currentWeekStart: '2026-10-05', currentLeaderEmployeeId: 1, nextWeekStart: '2026-10-12', nextLeaderEmployeeId: 2, employeeOrder: [1, 2, 3], skippedEmployeeIds: [], employees: [1, 2, 3].map((id, i) => ({ id, name: ['A', 'B', 'C'][i], createdAt: `2026-01-0${id}`, updatedAt: `2026-01-0${id}` })), preview: [] };
+const settings = { enabled: true, notificationEnabled: true, notificationTime: '09:00', startWeek: '2026-10-05', currentWeekStart: '2026-10-05', currentLeaderEmployeeId: 1, nextWeekStart: '2026-10-12', nextLeaderEmployeeId: 2, employeeOrder: [1, 2, 3], skippedEmployeeIds: [], pausedPeriods: [], employees: [1, 2, 3].map((id, i) => ({ id, name: ['A', 'B', 'C'][i], createdAt: `2026-01-0${id}`, updatedAt: `2026-01-0${id}` })), preview: [] };
 const config = { id: 1, name: 'Team', enabled: true, daily_leader_enabled: false, schedule_time: '09:00', notification_type: 'daily', notification_days: 0, webhook_url: 'https://example.test/hook', webhook_url_updated_at: new Date(Date.now() - 3 * 86400000).toISOString(), created_at: '2026-01-01', updated_at: '2026-01-01' };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -87,10 +87,10 @@ describe('daily rotation configuration user flows', () => {
     await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ currentLeaderEmployeeId: 3 }));
     await waitFor(() => expect(selector.textContent).toContain('C'));
     const preview = within(screen.getByRole('region', { name: 'ผู้นำรายสัปดาห์' }));
-    expect(preview.getByText('2026-10-05 • event วันที่ 2026-10-05')).toBeTruthy();
+    expect(preview.getByText('2026-10-05')).toBeTruthy();
     expect(preview.getByText('C')).toBeTruthy();
     expect(preview.getByText('A')).toBeTruthy();
-    expect(screen.getAllByRole('listitem').slice(0, 3).map(item => item.textContent)).toEqual(['1Aข้าม', '2Bข้าม', '3Cข้าม']);
+    expect(within(screen.getByRole('region', { name: 'ลำดับผู้นำ' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['1Aข้าม', '2Bข้าม', '3Cข้าม']);
   });
   it('disables current-leader selection when the team is empty', async () => {
     api.getDailyRotationSettings.mockResolvedValue({ success: true, data: { ...settings, employees: [], employeeOrder: [], currentLeaderEmployeeId: null } });
@@ -98,15 +98,16 @@ describe('daily rotation configuration user flows', () => {
     await user.click(await screen.findByRole('tab', { name: 'Daily Rotation' }));
     const selector = screen.getByRole('combobox', { name: 'เลือกผู้นำสัปดาห์นี้' });
     expect(selector.hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('button', { name: 'บันทึกผู้นำสัปดาห์นี้' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'บันทึกผู้นำสัปดาห์นี้' })).toBeNull();
   });
   it('saves one common leader time from Daily Rotation for all webhooks', async () => {
     const user = userEvent.setup(); render(<CronjobConfig />);
     await user.click(await screen.findByRole('tab', { name: 'Daily Rotation' }));
     const input = await screen.findByLabelText('เวลาแจ้งเตือนผู้นำ daily meeting');
     fireEvent.change(input, { target: { value: '10:00' } });
-    await user.click(screen.getByRole('button', { name: 'บันทึกการแจ้งเตือนผู้นำ' }));
-    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ notificationEnabled: true, notificationTime: '10:00' }));
+    await user.click(screen.getByRole('button', { name: 'บันทึกเวลา' }));
+    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ notificationTime: '10:00' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'บันทึกเวลา' })).toBeNull());
   });
   it('puts current selection first and keeps the single global leader switch/time only on Daily Rotation', async () => {
     const user = userEvent.setup(); render(<CronjobConfig />);
@@ -131,7 +132,7 @@ describe('daily rotation configuration user flows', () => {
     await user.click(await screen.findByRole('tab', { name: 'Daily Rotation' }));
     const selector = screen.getByRole('combobox', { name: 'เลือกผู้นำสัปดาห์นี้' });
     expect(selector.textContent).toContain('Removed User');
-    expect(screen.getByRole('button', { name: 'บันทึกผู้นำสัปดาห์นี้' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'บันทึกผู้นำสัปดาห์นี้' })).toBeNull();
     await user.click(selector); await user.click(screen.getByRole('option', { name: 'C' }));
     await user.click(screen.getByRole('button', { name: 'บันทึกผู้นำสัปดาห์นี้' }));
     await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ currentLeaderEmployeeId: 3 }));
@@ -158,7 +159,7 @@ describe('daily rotation configuration user flows', () => {
     api.getCronjobConfigs.mockResolvedValue({ success: true, data: [{ ...config, daily_leader_enabled: true }] });
     render(<CronjobConfig />);
     const card = within(await screen.findByRole('article', { name: 'Team' }));
-    expect(card.getByText('พักการแจ้งเตือน')).toBeTruthy();
+    expect(card.getByText('ปิดการแจ้งเตือนอยู่')).toBeTruthy();
     expect(card.getByRole('switch', { name: 'การแจ้งเตือนผู้นำ daily meeting' }).getAttribute('aria-checked')).toBe('true');
   });
 });
@@ -181,4 +182,74 @@ it('explains that all users are skipped and disables current selection', async (
   const user = userEvent.setup(); render(<CronjobConfig />); await user.click(await screen.findByRole('tab', { name: 'Daily Rotation' }));
   expect(await screen.findByText('ข้ามผู้ใช้ทุกคนอยู่ จึงยังไม่มีผู้นำในรอบนี้')).toBeTruthy();
   expect(screen.getByRole('combobox', { name: 'เลือกผู้นำสัปดาห์นี้' }).hasAttribute('disabled')).toBe(true);
+});
+
+describe('daily rotation controls', () => {
+  const openTab = async () => {
+    const user = userEvent.setup(); render(<CronjobConfig />);
+    await user.click(await screen.findByRole('tab', { name: 'Daily Rotation' }));
+    return user;
+  };
+  const leaderSwitch = () => screen.getByRole('switch', { name: 'เปิดการแจ้งเตือนผู้นำ' });
+  const pauses = () => within(screen.getByRole('region', { name: 'พัก daily meeting' }));
+  const past = { startDate: '2026-09-07', endDate: '2026-09-11' };
+  const yearEnd = { startDate: '2026-12-21', endDate: '2027-01-01' };
+
+  it('saves the notification switch as soon as it is flipped', async () => {
+    const user = await openTab();
+    await user.click(leaderSwitch());
+    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ notificationEnabled: false }));
+    await waitFor(() => expect(leaderSwitch().getAttribute('aria-checked')).toBe('false'));
+  });
+  it('keeps the switch on when saving it fails', async () => {
+    api.updateDailyRotationSettings.mockResolvedValue({ success: false, error: 'offline' });
+    const user = await openTab();
+    await user.click(leaderSwitch());
+    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalled());
+    expect(leaderSwitch().getAttribute('aria-checked')).toBe('true');
+  });
+  it('shows save buttons only when there is something to save', async () => {
+    await openTab();
+    for (const name of ['บันทึกผู้นำสัปดาห์นี้', 'บันทึกเวลา', 'บันทึกลำดับ']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+  it('does not lose an unsaved queue order when another setting is saved', async () => {
+    api.updateDailyRotationSettings.mockImplementation(async updates => ({ success: true, data: { ...settings, employeeOrder: [1, 2, 3], ...updates } }));
+    const user = await openTab();
+    await user.click(screen.getByRole('button', { name: 'เลื่อน B ขึ้น' }));
+    await user.click(leaderSwitch());
+    await waitFor(() => expect(leaderSwitch().getAttribute('aria-checked')).toBe('false'));
+    await user.click(screen.getByRole('button', { name: 'บันทึกลำดับ' }));
+    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenLastCalledWith({ employeeOrder: [2, 1, 3] }));
+  });
+  it('adds a pause period and clears the form', async () => {
+    const user = await openTab();
+    fireEvent.change(pauses().getByLabelText('ตั้งแต่วันที่'), { target: { value: yearEnd.startDate } });
+    fireEvent.change(pauses().getByLabelText('ถึงวันที่'), { target: { value: yearEnd.endDate } });
+    await user.click(pauses().getByRole('button', { name: 'เพิ่มช่วงพัก' }));
+    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ pausedPeriods: [yearEnd] }));
+    expect(await pauses().findByText('2026-12-21 – 2027-01-01')).toBeTruthy();
+    expect((pauses().getByLabelText('ตั้งแต่วันที่') as HTMLInputElement).value).toBe('');
+  });
+  it('cannot add an incomplete or reversed pause period', async () => {
+    await openTab();
+    const add = () => pauses().getByRole('button', { name: 'เพิ่มช่วงพัก' }).hasAttribute('disabled');
+    expect(add()).toBe(true);
+    fireEvent.change(pauses().getByLabelText('ตั้งแต่วันที่'), { target: { value: '2026-12-21' } });
+    expect(add()).toBe(true);
+    fireEvent.change(pauses().getByLabelText('ถึงวันที่'), { target: { value: '2026-12-01' } });
+    expect(add()).toBe(true);
+    expect(pauses().getByRole('alert').textContent).toContain('วันสิ้นสุด');
+  });
+  it('hides finished pauses but keeps them when removing another one', async () => {
+    api.getDailyRotationSettings.mockResolvedValue({ success: true, data: { ...settings, pausedPeriods: [past, yearEnd] } });
+    const user = await openTab();
+    expect(pauses().queryByText('2026-09-07 – 2026-09-11')).toBeNull();
+    await user.click(pauses().getByRole('button', { name: 'ลบช่วงพัก 2026-12-21 – 2027-01-01' }));
+    await waitFor(() => expect(api.updateDailyRotationSettings).toHaveBeenCalledWith({ pausedPeriods: [past] }));
+  });
+  it('says when this week has no daily meeting', async () => {
+    api.getDailyRotationSettings.mockResolvedValue({ success: true, data: { ...settings, preview: [{ weekStart: '2026-10-19', date: '2026-10-19', employeeId: 1, employeeName: 'A' }] } });
+    await openTab();
+    expect(screen.getByText('สัปดาห์นี้ไม่มี daily meeting • ครั้งถัดไป 2026-10-19')).toBeTruthy();
+  });
 });

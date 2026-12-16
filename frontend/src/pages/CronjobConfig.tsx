@@ -3,6 +3,7 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Badge } from '../components/ui/badge';
 import { Switch } from '../components/ui/switch';
+import { StatusSwitch } from '../components/StatusSwitch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
@@ -551,7 +552,7 @@ export default function CronjobConfig() {
                         <p className="text-sm text-gray-500 dark:text-gray-300 mt-1">{config.notification_type === 'weekly'
                           ? `Weekly • ${(config.weekly_days || []).map(d => weekdays.find(w => w.value === d)?.label).filter(Boolean).join(', ')} • ${config.schedule_time} • ${config.weekly_scope === 'next' ? 'สัปดาห์หน้า' : 'สัปดาห์นี้'}`
                           : `Daily • ${config.notification_days === 0 ? 'Today' : config.notification_days === 1 ? 'Tomorrow' : `${config.notification_days} days ahead`} • ${config.schedule_time}`}</p></div>
-                      <Switch id={`events-${config.id}`} className="data-[state=checked]:bg-green-500" checked={config.enabled} disabled={savingConfig !== null} onCheckedChange={enabled => void toggleNotification(config, { enabled })} />
+                      <StatusSwitch id={`events-${config.id}`} checked={config.enabled} disabled={savingConfig !== null} onCheckedChange={enabled => void toggleNotification(config, { enabled })} />
                       <span className="text-sm hidden sm:block">{config.enabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</span>
                     </div>
                     <div className="flex items-center gap-4 border-t border-gray-200 dark:border-gray-600 pt-4">
@@ -559,8 +560,8 @@ export default function CronjobConfig() {
                         <p className="text-sm text-gray-500 dark:text-gray-300 mt-1">วันทำงานแรกของสัปดาห์ • {rotation?.notificationTime || '09:00'}</p>
                         {config.daily_leader_enabled && leaderActive && next && <p className="text-sm text-gray-500 dark:text-gray-300 mt-1">ครั้งถัดไป: {next.date} • {next.employeeName}</p>}
                       </div>
-                      <Switch id={`leader-${config.id}`} className="data-[state=checked]:bg-green-500" checked={!!config.daily_leader_enabled} disabled={savingConfig !== null || !rotation} onCheckedChange={daily_leader_enabled => void toggleNotification(config, { daily_leader_enabled })} />
-                      {config.daily_leader_enabled && !leaderActive ? <Badge variant="outline" className="text-amber-600 dark:text-amber-300">พักการแจ้งเตือน</Badge> : <span className="text-sm hidden sm:block">{config.daily_leader_enabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</span>}
+                      <StatusSwitch id={`leader-${config.id}`} checked={!!config.daily_leader_enabled} disabled={savingConfig !== null || !rotation} onCheckedChange={daily_leader_enabled => void toggleNotification(config, { daily_leader_enabled })} />
+                      {config.daily_leader_enabled && !leaderActive ? <Badge variant="outline" className="text-amber-600 dark:text-amber-300">ปิดการแจ้งเตือนอยู่</Badge> : <span className="text-sm hidden sm:block">{config.daily_leader_enabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</span>}
                     </div>
                   </CardContent>
                 </Card>;
