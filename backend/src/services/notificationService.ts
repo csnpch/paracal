@@ -66,6 +66,43 @@ function isValidWebhookResponse(webhookUrl: string, responseText: string, status
 
 // ─── Event Grouping Helpers ──────────────────────────────────
 
+const LIST_GROUP_SEPARATOR = '\n------------------------------------------\n\n';
+
+/**
+ * Label for the leave duration of one event, e.g. "(🌤️ ครึ่งเช้า)".
+ * Multi-day leaves describe how the first and last day are taken.
+ */
+function getDurationLabel(event: Event): string {
+  if (event.startDate !== event.endDate) {
+    if (event.leaveDuration === 'afternoon_morning') return ' (บ่ายวันเริ่ม-เช้าวันสิ้นสุด)';
+    if (event.leaveDuration === 'afternoon_full') return ' (บ่ายวันเริ่ม-เต็มวันสิ้นสุด)';
+    if (event.leaveDuration === 'full_morning') return ' (🌤️ ถึงเช้าวันสิ้นสุด)';
+    return '';
+  }
+  if (event.leaveDuration === 'morning') return ' (🌤️ ครึ่งเช้า)';
+  if (event.leaveDuration === 'afternoon') return ' (🌥️ ครึ่งบ่าย)';
+  return '';
+}
+
+/**
+ * One list entry: name on the first line; the "ช่วงวันที่: ..." part (plus the duration label)
+ * on its own line below. A note written before the range stays on the name line after " - ".
+ */
+function buildEventListItem(event: Event): string {
+  const name = event.employeeName || 'ไม่ระบุชื่อ';
+  const label = getDurationLabel(event);
+  const description = event.description?.trim() || '';
+
+  const rangeIndex = description.indexOf('ช่วงวันที่');
+  const note = (rangeIndex === -1 ? description : description.slice(0, rangeIndex)).replace(/[\s-]+$/, '');
+  const range = rangeIndex === -1 ? '' : description.slice(rangeIndex);
+  const noteText = note ? ` - ${note}` : '';
+
+  // Two trailing spaces + newline = markdown hard line break inside the list item.
+  if (range) return `  - ${name}${noteText}  \n    ${range}${label}\n`;
+  return `  - ${name}${label}${noteText}\n`;
+}
+
 function buildEventListByType(events: Event[]): string {
   const eventsByType = events.reduce((acc, event) => {
     const thaiType = getLeaveTypeInThai(event.leaveType || 'other');
@@ -74,31 +111,9 @@ function buildEventListByType(events: Event[]): string {
     return acc;
   }, {} as Record<string, Event[]>);
 
-  let text = '';
-  const entries = Object.entries(eventsByType);
-  entries.forEach(([type, typeEvents], index) => {
-    text += `\n- **${type}** (${typeEvents.length} คน):\n`;
-    typeEvents.forEach((event) => {
-      const name = event.employeeName || 'ไม่ระบุชื่อ';
-      // For general list by type (daily notification on a specific day, assume `startDate` or just generally list its global status if start!=end)
-      let durationLabel = '';
-      let postfix = '';
-      
-      if (event.startDate !== event.endDate) {
-         if (event.leaveDuration === 'afternoon_morning') postfix = ' (บ่ายวันเริ่ม-เช้าวันสิ้นสุด)';
-         else if (event.leaveDuration === 'afternoon_full') postfix = ' (บ่ายวันเริ่ม-เต็มวันสิ้นสุด)';
-         else if (event.leaveDuration === 'full_morning') postfix = ' (เต็มวันเริ่ม-เช้าวันสิ้นสุด)';
-      } else {
-         durationLabel = event.leaveDuration === 'morning' ? '🌤️ ' : event.leaveDuration === 'afternoon' ? '🌥️ ' : '';
-         postfix = event.leaveDuration === 'morning' ? ' (ครึ่งเช้า)' : event.leaveDuration === 'afternoon' ? ' (ครึ่งบ่าย)' : '';
-      }
-      
-      text += event.description?.trim() ? `  - ${durationLabel}${name}${postfix} - ${event.description}\n` : `  - ${durationLabel}${name}${postfix}\n`;
-    });
-    // Add blank line between leave type groups for readability
-    if (index < entries.length - 1) text += '\n';
-  });
-  return text;
+  return Object.entries(eventsByType)
+    .map(([type, typeEvents]) => `- **${type}** (${typeEvents.length} คน):\n\n${typeEvents.map(buildEventListItem).join('\n')}`)
+    .join(LIST_GROUP_SEPARATOR);
 }
 
 function buildEventListByDate(events: Event[]): string {
