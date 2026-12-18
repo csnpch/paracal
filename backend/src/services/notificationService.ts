@@ -111,7 +111,9 @@ function buildEventListItem(event: Event): string {
 }
 
 function buildEventListByType(events: Event[]): string {
-  const eventsByType = events.reduce((acc, event) => {
+  // Earliest start date first (also decides the group order); equal dates keep the incoming name order.
+  const sortedEvents = [...events].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const eventsByType = sortedEvents.reduce((acc, event) => {
     const thaiType = getLeaveTypeInThai(event.leaveType || 'other');
     if (!acc[thaiType]) acc[thaiType] = [];
     acc[thaiType].push(event);
