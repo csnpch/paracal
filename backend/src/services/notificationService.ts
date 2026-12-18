@@ -69,28 +69,30 @@ function isValidWebhookResponse(webhookUrl: string, responseText: string, status
 const LIST_GROUP_SEPARATOR = '\n------------------------------------------\n\n';
 
 /**
- * Label for the leave duration of one event, e.g. "(🌤️ ครึ่งเช้า)".
- * Multi-day leaves describe how the first and last day are taken.
+ * Half-day labels of one event. A multi-day leave labels its first and last date separately;
+ * a single-day leave has one label, kept in `start`.
  */
-function getDurationLabel(event: Event): string {
+function getDurationLabels(event: Event): { start: string; end: string } {
+  const duration = event.leaveDuration;
   if (event.startDate !== event.endDate) {
-    if (event.leaveDuration === 'afternoon_morning') return ' (บ่ายวันเริ่ม-เช้าวันสิ้นสุด)';
-    if (event.leaveDuration === 'afternoon_full') return ' (บ่ายวันเริ่ม-เต็มวันสิ้นสุด)';
-    if (event.leaveDuration === 'full_morning') return ' (🌤️ ถึงเช้าวันสิ้นสุด)';
-    return '';
+    return {
+      start: duration === 'afternoon_morning' || duration === 'afternoon_full' ? ' (🌥️ เริ่มครึ่งบ่าย)' : '',
+      end: duration === 'afternoon_morning' || duration === 'full_morning' ? ' (🌤️ จบครึ่งเช้า)' : '',
+    };
   }
-  if (event.leaveDuration === 'morning') return ' (🌤️ ครึ่งเช้า)';
-  if (event.leaveDuration === 'afternoon') return ' (🌥️ ครึ่งบ่าย)';
-  return '';
+  if (duration === 'morning') return { start: ' (🌤️ ครึ่งเช้า)', end: '' };
+  if (duration === 'afternoon') return { start: ' (🌥️ ครึ่งบ่าย)', end: '' };
+  return { start: '', end: '' };
 }
 
 /**
- * One list entry: name on the first line; the "ช่วงวันที่: ..." part (plus the duration label)
- * on its own line below. A note written before the range stays on the name line after " - ".
+ * One list entry: name on the first line; the "ช่วงวันที่: ..." part on its own line below,
+ * with each half-day label right after its date. A note written before the range stays on
+ * the name line after " - ".
  */
 function buildEventListItem(event: Event): string {
   const name = event.employeeName || 'ไม่ระบุชื่อ';
-  const label = getDurationLabel(event);
+  const { start, end } = getDurationLabels(event);
   const description = event.description?.trim() || '';
 
   const rangeIndex = description.indexOf('ช่วงวันที่');
@@ -98,9 +100,14 @@ function buildEventListItem(event: Event): string {
   const range = rangeIndex === -1 ? '' : description.slice(rangeIndex);
   const noteText = note ? ` - ${note}` : '';
 
+  if (!range) return `  - ${name}${start}${end}${noteText}\n`;
+
+  const labelledRange = range.replace(
+    /(\d{2}\/\d{2}\/\d{4})\s*-\s*(\d{2}\/\d{2}\/\d{4})/,
+    (_match, startDate, endDate) => `${startDate}${start} - ${endDate}${end}`,
+  );
   // Two trailing spaces + newline = markdown hard line break inside the list item.
-  if (range) return `  - ${name}${noteText}  \n    ${range}${label}\n`;
-  return `  - ${name}${label}${noteText}\n`;
+  return `  - ${name}${noteText}  \n    ${labelledRange}\n`;
 }
 
 function buildEventListByType(events: Event[]): string {
